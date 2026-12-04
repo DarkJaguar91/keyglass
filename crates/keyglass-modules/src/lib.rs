@@ -3,6 +3,7 @@
 
 pub mod disclosure;
 pub mod host_process;
+pub mod host_proxy;
 pub mod installer;
 pub mod ir;
 pub mod lua_runtime;

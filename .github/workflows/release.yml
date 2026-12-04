@@ -337,12 +337,55 @@ jobs:
         env:
           SIGN: ${{ steps.signing.outputs.sign }}
         run: |
-          if [ "$SIGN" != true ]; then
+          # Build the universal .app first (skip Tauri's DMG step so we can re-sign keyglassd
+          # and bundled FFmpeg with `--identifier dev.keyglass.studio` via sign-macos-bundle.sh
+          # before packaging the DMG).
+          (
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
             export APPLE_SIGNING_IDENTITY=-
+            cd host/studio
+            npm exec -- tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/tauri.release.json" --bundles app
+          )
+          bundle=target/universal-apple-darwin/release/bundle
+          app="$(find "$bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$app" ] || { echo "missing universal .app bundle" >&2; exit 1; }
+
+          kc=""
+          cleanup_kc() { [ -n "$kc" ] && security delete-keychain "$kc" 2>/dev/null || true; }
+          trap cleanup_kc EXIT
+
+          if [ "$SIGN" = true ]; then
+            kc="$RUNNER_TEMP/keyglass-sign.keychain-db"
+            kc_pw="$(openssl rand -hex 24)"
+            p12="$RUNNER_TEMP/apple-cert.p12"
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$p12"
+            security create-keychain -p "$kc_pw" "$kc"
+            security set-keychain-settings -lut 21600 "$kc"
+            security unlock-keychain -p "$kc_pw" "$kc"
+            security import "$p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pw" "$kc"
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            rm -f "$p12"
+            host/packaging/scripts/sign-macos-bundle.sh \
+              --app "$app" --identity "$APPLE_SIGNING_IDENTITY" --keychain "$kc"
+          else
+            host/packaging/scripts/sign-macos-bundle.sh --app "$app" --identity -
           fi
-          cd host/studio
-          npm exec -- tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/tauri.release.json" --bundles app,dmg
+
+          # Package universal DMG with /Applications drop-link and sign it.
+          mkdir -p "$bundle/dmg"
+          dmg_stage="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$dmg_stage"
+          mkdir -p "$dmg_stage"
+          cp -R "$app" "$dmg_stage/"
+          ln -s /Applications "$dmg_stage/Applications"
+          dmg="$bundle/dmg/Keyglass Studio_${VERSION}_universal.dmg"
+          rm -f "$dmg"
+          hdiutil create -volname "Keyglass Studio" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg"
+          rm -rf "$dmg_stage"
+          if [ "$SIGN" = true ]; then
+            codesign --force --timestamp --keychain "$kc" --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          fi
       - name: Notarize & staple DMG
         if: steps.signing.outputs.notarize == 'true' && steps.signing.outputs.sign == 'true'
         run: |

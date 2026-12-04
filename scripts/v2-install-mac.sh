@@ -35,7 +35,9 @@ echo "==> [3/6] Staging Keyglass Studio v2.app bundle..."
 STAGING="$(mktemp -d /tmp/keyglass-v2-app-XXXXXX)"
 trap 'rm -rf "$STAGING"' EXIT
 APP_STAGE="$STAGING/Keyglass Studio.app"
-mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
+mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources" "$APP_STAGE/Contents/Library/LaunchAgents"
+cp "$REPO/host/packaging/macos/dev.keyglass.keyglassd.plist" \
+  "$APP_STAGE/Contents/Library/LaunchAgents/dev.keyglass.keyglassd.plist"
 
 cat > "$APP_STAGE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -98,27 +100,28 @@ cp "$REPO/host/studio/src-tauri/icons/icon.icns" "$APP_STAGE/Contents/Resources/
 cp -R "$REPO/assets" "$APP_STAGE/Contents/Resources/assets"
 cp -R "$REPO/modules" "$APP_STAGE/Contents/Resources/modules"
 
-# Sign like the release (Developer ID, hardened runtime) when the local signing keychain has the
-# identity, so macOS treats a test build as the same app and keeps its permissions (Local
-# Network for MQTT/Prusa). Without it, sign ad hoc: macOS then asks for permissions again.
+# Sign identically to GitHub Releases (Developer ID, hardened runtime, entitlements, and
+# `--identifier dev.keyglass.studio` on keyglassd / keyglass-ffmpeg / keyglass-ffprobe so macOS
+# Local Network privacy stays granted even after Keyglass Studio.app closes).
 SIGN_KC="$HOME/Library/Keychains/keyglass-signing.keychain-db"
 SIGN_ID="$( { security find-identity -v -p codesigning "$SIGN_KC" 2>/dev/null || true; } | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
 if [ -n "$SIGN_ID" ]; then
   KCPW="$(security find-generic-password -a "$USER" -s keyglass-signing-keychain -w 2>/dev/null || true)"
   [ -n "$KCPW" ] && security unlock-keychain -p "$KCPW" "$SIGN_KC"
-  for bin in "$APP_STAGE/Contents/MacOS/"*; do
-    [ "$(basename "$bin")" = keyglass-studio ] && continue
-    codesign --force --options runtime --timestamp=none --keychain "$SIGN_KC" --sign "$SIGN_ID" "$bin"
-  done
-  codesign --force --options runtime --timestamp=none --keychain "$SIGN_KC" --sign "$SIGN_ID" "$APP_STAGE"
-  echo "  signed with $SIGN_ID"
+  "$REPO/host/packaging/scripts/sign-macos-bundle.sh" \
+    --app "$APP_STAGE" --identity "$SIGN_ID" --keychain "$SIGN_KC" --no-timestamp
+  echo "  signed with $SIGN_ID (keyglassd + ffmpeg -> dev.keyglass.studio)"
 else
-  codesign --force --deep --sign - "$APP_STAGE" >/dev/null 2>&1 || true
+  "$REPO/host/packaging/scripts/sign-macos-bundle.sh" --app "$APP_STAGE" --identity -
   echo "  signed ad hoc (no local Developer ID); macOS will ask for Local Network again"
 fi
 
 echo "==> [4/6] Stopping running Keyglass v1/v2 processes and removing old app..."
 pkill -f "Keyglass Studio.app/Contents/MacOS/keyglass-studio" 2>/dev/null || true
+if [ -x "$APP_DEST/Contents/MacOS/keyglassd" ]; then
+  # Clean exit (status 0) tells launchd KeepAlive/SuccessfulExit=false not to respawn during swap.
+  "$APP_DEST/Contents/MacOS/keyglassd" --request-stop >/dev/null 2>&1 || true
+fi
 pkill -f "Keyglass Studio.app/Contents/MacOS/keyglass-tray" 2>/dev/null || true
 pkill -f "Keyglass Studio.app/Contents/MacOS/keyglassd" 2>/dev/null || true
 pkill -f "Keyglass Studio.app/Contents/MacOS/keyglass-sensors" 2>/dev/null || true

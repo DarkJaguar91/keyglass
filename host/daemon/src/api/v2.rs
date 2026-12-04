@@ -616,7 +616,8 @@ impl V2State {
 
         let mut host_procs = HostProcessManager::new("http://127.0.0.1:52324")
             .with_bus_token(bus_token)
-            .with_data_dir(&base);
+            .with_data_dir(&base)
+            .with_local_network_proxy(cfg!(target_os = "macos"));
         for (id, dm) in &discovered {
             if let Some(inst) = state_file.modules.get(id) {
                 if inst.enabled && dm.manifest.entrypoints.host.is_some() {

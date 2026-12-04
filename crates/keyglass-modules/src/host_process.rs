@@ -12,6 +12,7 @@
 //!    process group (including grandchild `ffmpeg`/`yt-dlp` processes), and even a hard crash of
 //!    the parent closes the stdin pipe immediately so children can exit cleanly.
 
+use crate::host_proxy::HostNetworkProxy;
 use crate::lua_runtime::ModuleLogEntry;
 use crate::manifest::HostRequirement;
 use crate::registry::{DiscoveredModule, ModuleInstanceState};
@@ -83,6 +84,8 @@ pub struct HostProcessManager {
     bus_url: String,
     bus_token: Option<String>,
     data_dir: Option<PathBuf>,
+    local_network_proxy_enabled: bool,
+    local_network_proxy: Option<HostNetworkProxy>,
     running: BTreeMap<String, RunningHostModule>,
     failures: BTreeMap<String, String>,
 }
@@ -93,9 +96,19 @@ impl HostProcessManager {
             bus_url: bus_url.into(),
             bus_token: None,
             data_dir: None,
+            local_network_proxy_enabled: false,
+            local_network_proxy: None,
             running: BTreeMap::new(),
             failures: BTreeMap::new(),
         }
+    }
+
+    /// Route host helpers' HTTP/HTTPS traffic through a loopback authenticated proxy owned by
+    /// this process so macOS Local Network privacy attributes LAN calls to `keyglassd` even when
+    /// Keyglass Studio is closed.
+    pub fn with_local_network_proxy(mut self, enabled: bool) -> Self {
+        self.local_network_proxy_enabled = enabled;
+        self
     }
 
     pub fn with_bus_token(mut self, token: Option<String>) -> Self {
@@ -173,6 +186,22 @@ impl HostProcessManager {
         }
         if let Some(path) = helper_path(std::env::var_os("PATH"), std::env::var_os("HOME")) {
             cmd.env("PATH", path);
+        }
+        if self.local_network_proxy_enabled {
+            if self.local_network_proxy.is_none() {
+                if let Ok(proxy) = HostNetworkProxy::start() {
+                    self.local_network_proxy = Some(proxy);
+                }
+            }
+            if let Some(proxy) = &self.local_network_proxy {
+                let url = proxy.proxy_url();
+                cmd.env("HTTP_PROXY", url)
+                    .env("HTTPS_PROXY", url)
+                    .env("http_proxy", url)
+                    .env("https_proxy", url)
+                    .env("NO_PROXY", "127.0.0.1,localhost,::1")
+                    .env("no_proxy", "127.0.0.1,localhost,::1");
+            }
         }
 
         #[cfg(unix)]
