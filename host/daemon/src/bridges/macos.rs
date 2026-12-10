@@ -19,6 +19,16 @@ struct CachedMediaControl {
     snap: MediaSnapshot,
 }
 
+/// The `media-control` tool macOS now playing depends on: Homebrew's paths, then `PATH`.
+pub fn media_control_bin() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    ["/opt/homebrew/bin".into(), "/usr/local/bin".into()]
+        .into_iter()
+        .chain(std::env::split_paths(&path))
+        .map(|d: std::path::PathBuf| d.join("media-control"))
+        .find(|p| p.is_file())
+}
+
 pub struct MacOsBridge {
     last_hw: HardwareMetrics,
     cached_tick: CachedSensorTick,
@@ -278,14 +288,7 @@ impl MacOsBridge {
                     .then(|| self.cached_mc.snap.clone());
             }
         }
-        let bin = match [
-            "/opt/homebrew/bin/media-control",
-            "/usr/local/bin/media-control",
-            "media-control",
-        ]
-        .into_iter()
-        .find(|p| !p.starts_with('/') || std::path::Path::new(p).is_file())
-        {
+        let bin = match media_control_bin() {
             Some(b) => b,
             None => {
                 self.cached_mc = CachedMediaControl {

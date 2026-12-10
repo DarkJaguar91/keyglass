@@ -874,11 +874,40 @@ fn spawn_host_telemetry_publisher(state: Arc<ApiState>, running: Arc<AtomicBool>
                         playing: media.playing,
                         position_sec: media.played_s as f32,
                         length_sec: media.length_s as f32,
-                        art_base64: String::new(),
-                        track_id: String::new(),
+                        // OFV2 keyboards get media only over the bus, so the art rides along.
+                        art_base64: media
+                            .artwork
+                            .as_ref()
+                            .map(|a| a.base64_jpeg.clone())
+                            .unwrap_or_default(),
+                        art_path: String::new(),
+                        track_id: media
+                            .artwork
+                            .as_ref()
+                            .map(|a| a.id.clone())
+                            .unwrap_or_default(),
                     },
                     keyglass_bus::PublishOptions::retained(),
                 );
+                // Now playing on macOS needs the `media-control` tool; tell modules when it's missing.
+                #[cfg(target_os = "macos")]
+                {
+                    let source = serde_json::json!({
+                        "media_control": crate::bridges::macos::media_control_bin().is_some(),
+                    });
+                    if state
+                        .v2
+                        .broker
+                        .get_retained("host/media/source")
+                        .is_none_or(|m| m.payload != source)
+                    {
+                        let _ = state.v2.broker.publish(
+                            "host/media/source",
+                            source,
+                            keyglass_bus::PublishOptions::retained().with_origin("host-telemetry"),
+                        );
+                    }
+                }
 
                 // Poll weather whenever ANY enabled module subscribes to `host/weather/#`
                 let saved = state.v2.registry.load_state();

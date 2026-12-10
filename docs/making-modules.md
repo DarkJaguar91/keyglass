@@ -243,7 +243,9 @@ There are 472 module action slots, shared by every module. The first 56 work on 
 function on_init() end                  -- called once on load / hot-reload
 function on_host_connection_changed(connected) end -- called before events/update after the link changes
 function on_event(topic, payload) end   -- called for every message matching channels.subscribes
-function on_update(dt) end              -- called once per frame; dt is seconds (e.g. 0.016)
+function on_update(dt) end              -- called once per frame; dt is seconds (e.g. 0.016).
+                                        -- Tiles redraw on events or every 200 ms; return true
+                                        -- to redraw the tile this frame (smooth animation).
 function on_render(ctx, stage) end      -- called once per declared stage in manifest.stages
 ```
 

@@ -2911,6 +2911,7 @@ fn seed_preview_broker(broker: &Broker, geom: &KeyboardGeometry) {
             position_sec: 112.0,
             track_id: "demo-1".into(),
             art_base64: String::new(),
+            art_path: String::new(),
         },
         PublishOptions::retained(),
     );

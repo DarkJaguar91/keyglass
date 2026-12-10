@@ -6,6 +6,8 @@ pub const DISPLAY_FFMPEG_PATH: &str = "/usr/lib/keyglass/display/keyglass-ffmpeg
 pub const DISPLAY_CONFIG_DIR_DEFAULT: &str = "/home/root/keyglass/config";
 pub const DISPLAY_MEDIA_DIR_DEFAULT: &str = "/home/root/keyglass/media";
 pub const DISPLAY_LOG_DIR_DEFAULT: &str = "/home/root/keyglass/logs";
+/// Where the display saves the current track's album art so modules can draw it.
+pub const NOW_PLAYING_ART_DIR_DEFAULT: &str = "/tmp/keyglass_now_playing";
 pub const DISPLAY_ACTIVE_MARKER_DEFAULT: &str = "/tmp/keyglass_display_active";
 pub const DISPLAY_UPDATING_FLAG_PATH: &str = "/tmp/keyglass_updating_display";
 pub const BRIDGE_UPDATING_FLAG_PATH: &str = "/tmp/keyglass_updating_bridge";

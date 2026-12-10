@@ -1492,3 +1492,144 @@ fn gamepad_profiles_tune_the_controller_without_selecting_a_keyboard_layer() {
         "a tuning-only profile change must not undo a mode action"
     );
 }
+
+#[test]
+fn on_update_returning_true_redraws_only_that_tile_every_frame() {
+    let tmp = std::env::temp_dir().join(format!(
+        "keyglass-tile-redraw-{}",
+        keyglass_bus::now_unix_ms()
+    ));
+    let mod_dir = tmp.join("local/widget-anim-test");
+    std::fs::create_dir_all(&mod_dir).unwrap();
+    std::fs::write(
+        mod_dir.join("module.toml"),
+        r##"
+id = "widget-anim-test"
+name = "Anim Test Widget"
+version = "1.0.0"
+category = "widget"
+slot_capable = true
+stages = ["tile"]
+[entrypoints]
+script = "script.lua"
+[channels]
+subscribes = ["test/animate"]
+publishes = ["test/renders"]
+"##,
+    )
+    .unwrap();
+    std::fs::write(
+        mod_dir.join("script.lua"),
+        r#"
+local renders = 0
+local animating = false
+function on_event(topic, payload) animating = payload.on == true end
+function on_update(dt) return animating end
+function on_render(ctx, stage)
+  renders = renders + 1
+  bus.publish("test/renders", { n = renders }, true)
+end
+"#,
+    )
+    .unwrap();
+
+    let static_dir = tmp.join("local/widget-static-test");
+    std::fs::create_dir_all(&static_dir).unwrap();
+    std::fs::write(
+        static_dir.join("module.toml"),
+        r##"
+id = "widget-static-test"
+name = "Static Test Widget"
+version = "1.0.0"
+category = "widget"
+slot_capable = true
+stages = ["tile"]
+[entrypoints]
+script = "script.lua"
+[channels]
+publishes = ["test/static-renders"]
+"##,
+    )
+    .unwrap();
+    std::fs::write(
+        static_dir.join("script.lua"),
+        r#"
+local renders = 0
+function on_render(ctx, stage)
+  renders = renders + 1
+  bus.publish("test/static-renders", { n = renders }, true)
+end
+"#,
+    )
+    .unwrap();
+
+    let reg = ModuleRegistry::new(
+        tmp.join("bundled"),
+        tmp.join("installed"),
+        tmp.join("local"),
+        tmp.join("state.json"),
+    );
+    let mut state = BTreeMap::new();
+    state.insert(
+        "widget-anim-test".to_string(),
+        ModuleInstanceState {
+            enabled: true,
+            slot: Some(0),
+            slot_pos: Some(0.0),
+            slot_span: Some(1.0),
+            ..Default::default()
+        },
+    );
+    state.insert(
+        "widget-static-test".to_string(),
+        ModuleInstanceState {
+            enabled: true,
+            slot: Some(1),
+            slot_pos: Some(1.0),
+            slot_span: Some(1.0),
+            ..Default::default()
+        },
+    );
+    let broker = Broker::new("test");
+    let geom = KeyboardGeometry::build(FrameLayout::Ansi);
+    let mut rt = ModuleRuntime::new(broker.clone(), geom);
+    rt.sync_modules(&reg.discover(), &state);
+    let count = |b: &Broker, topic: &str| {
+        b.get_retained(topic).unwrap().payload["n"]
+            .as_i64()
+            .unwrap()
+    };
+    let renders = |b: &Broker| count(b, "test/renders");
+
+    // Idle: the first frame draws, the next ones (< 200 ms later) reuse it.
+    let mut now = 1000;
+    for _ in 0..5 {
+        let _ = rt.step_frame(0.016, now);
+        now += 16;
+    }
+    let idle = renders(&broker);
+    assert!(idle <= 2, "idle tile redrew {idle} times in 5 frames");
+
+    // Animating: after the event's own redraw, every frame still redraws.
+    let _ = broker.publish(
+        "test/animate",
+        json!({ "on": true }),
+        PublishOptions::default(),
+    );
+    let _ = rt.step_frame(0.016, now);
+    now += 16;
+    let idle = renders(&broker);
+    let static_before = count(&broker, "test/static-renders");
+    for _ in 0..5 {
+        let _ = rt.step_frame(0.016, now);
+        now += 16;
+    }
+    assert!(
+        renders(&broker) >= idle + 4,
+        "animating tile didn't redraw each frame"
+    );
+    // Only the animating tile redraws; its neighbour reuses its last drawing.
+    assert_eq!(count(&broker, "test/static-renders"), static_before);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

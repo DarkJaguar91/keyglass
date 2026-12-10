@@ -16,7 +16,7 @@ use mlua::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -1698,9 +1698,8 @@ pub struct ModuleRuntime {
     tiles_dirty: bool,
     last_tile_render_ms: u64,
     last_tile_context_seq: (u64, u64),
-    cached_tile_draws: Vec<DrawCommand>,
-    cached_tile_top_fade: f32,
-    cached_tile_streams: Vec<crate::ir::StreamOverlayCmd>,
+    /// Each module's last tile output (draws, top fade, stream overlays), reused until it redraws.
+    tile_cache: BTreeMap<String, (Vec<DrawCommand>, f32, Vec<crate::ir::StreamOverlayCmd>)>,
 }
 
 impl ModuleRuntime {
@@ -1715,9 +1714,7 @@ impl ModuleRuntime {
             tiles_dirty: true,
             last_tile_render_ms: 0,
             last_tile_context_seq: (0, 0),
-            cached_tile_draws: Vec::new(),
-            cached_tile_top_fade: 0.0,
-            cached_tile_streams: Vec::new(),
+            tile_cache: BTreeMap::new(),
         }
     }
 
@@ -2006,6 +2003,7 @@ impl ModuleRuntime {
         }
 
         // 2. Call `on_update(dt_sec, now_ms)` for every healthy module.
+        let mut animating: BTreeSet<String> = BTreeSet::new();
         for (id, loaded) in self.modules.iter_mut() {
             if !loaded.healthy {
                 continue;
@@ -2013,12 +2011,20 @@ impl ModuleRuntime {
             if let Ok(on_update) = loaded.lua.globals().get::<Function>("on_update") {
                 let t0 = std::time::Instant::now();
                 loaded.arm_watchdog(std::time::Duration::from_millis(150));
-                let upd_res = on_update.call::<()>((dt_sec, now_ms));
+                // Returning `true` redraws this module's tile this frame (smooth animation);
+                // otherwise tiles redraw on events or every 200 ms.
+                let upd_res = on_update.call::<LuaValue>((dt_sec, now_ms));
                 loaded.clear_watchdog();
                 loaded.last_step_us += t0.elapsed().as_micros() as u64;
-                if let Err(e) = upd_res {
-                    loaded.record_error(format!("on_update error: {e}"));
-                    newly_crashed.push(id.clone());
+                match upd_res {
+                    Ok(LuaValue::Boolean(true)) => {
+                        animating.insert(id.clone());
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        loaded.record_error(format!("on_update error: {e}"));
+                        newly_crashed.push(id.clone());
+                    }
                 }
             }
         }
@@ -2067,16 +2073,6 @@ impl ModuleRuntime {
 
         let mut render_crashed: Vec<String> = Vec::new();
         for stage in stage_order {
-            if stage == CompositorStage::Tile && !render_tiles_now {
-                let mut s = scene.lock().unwrap();
-                s.tile_draws = self.cached_tile_draws.clone();
-                if self.cached_tile_top_fade > s.top_fade {
-                    s.top_fade = self.cached_tile_top_fade;
-                }
-                s.stream_overlays
-                    .extend(self.cached_tile_streams.iter().cloned());
-                continue;
-            }
             let stage_name = match stage {
                 CompositorStage::Background => "background",
                 CompositorStage::Distortion => "distortion",
@@ -2084,16 +2080,25 @@ impl ModuleRuntime {
                 CompositorStage::Tile => "tile",
                 CompositorStage::WorldOverlay => "world_overlay",
             };
-            let (prev_streams_len, prev_top_fade) = if stage == CompositorStage::Tile {
-                let s = scene.lock().unwrap();
-                (s.stream_overlays.len(), s.top_fade)
-            } else {
-                (0, 0.0)
-            };
             for (id, loaded) in self.modules.iter_mut() {
                 if !loaded.healthy || !loaded.discovered.manifest.stages.contains(&stage) {
                     continue;
                 }
+                // Tiles: reuse a module's last output unless all tiles are due or it's animating.
+                let tile = stage == CompositorStage::Tile;
+                if tile && !render_tiles_now && !animating.contains(id) {
+                    if let Some((draws, fade, streams)) = self.tile_cache.get(id) {
+                        let mut s = scene.lock().unwrap();
+                        s.tile_draws.extend(draws.iter().cloned());
+                        s.top_fade = s.top_fade.max(*fade);
+                        s.stream_overlays.extend(streams.iter().cloned());
+                        continue;
+                    }
+                }
+                let (prev_draws, prev_streams, prev_fade) = {
+                    let s = scene.lock().unwrap();
+                    (s.tile_draws.len(), s.stream_overlays.len(), s.top_fade)
+                };
                 if let Ok(on_render) = loaded.lua.globals().get::<Function>("on_render") {
                     let handle = RenderCtxHandle {
                         module_id: loaded.discovered.manifest.id.clone(),
@@ -2112,16 +2117,22 @@ impl ModuleRuntime {
                         render_crashed.push(id.clone());
                     }
                 }
-            }
-            if stage == CompositorStage::Tile {
-                let s = scene.lock().unwrap();
-                self.cached_tile_draws = s.tile_draws.clone();
-                self.cached_tile_top_fade = if s.top_fade > prev_top_fade {
-                    s.top_fade
-                } else {
-                    0.0
-                };
-                self.cached_tile_streams = s.stream_overlays[prev_streams_len..].to_vec();
+                if tile {
+                    let s = scene.lock().unwrap();
+                    let fade = if s.top_fade > prev_fade {
+                        s.top_fade
+                    } else {
+                        0.0
+                    };
+                    self.tile_cache.insert(
+                        id.clone(),
+                        (
+                            s.tile_draws[prev_draws..].to_vec(),
+                            fade,
+                            s.stream_overlays[prev_streams..].to_vec(),
+                        ),
+                    );
+                }
             }
         }
         if !render_crashed.is_empty() {

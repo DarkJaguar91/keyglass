@@ -17,6 +17,7 @@ name = "keyglass-display"
 path = "src/bin/keyglass_display.rs"
 
 [dependencies]
+base64 = "0.22"
 crc32fast = "1"
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
