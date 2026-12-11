@@ -10,6 +10,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+type CachedImage = (Option<(SystemTime, u64)>, Arc<RgbaImage>);
+
 pub struct Canvas2D {
     pub width: u32,
     pub height: u32,
@@ -20,7 +22,7 @@ pub struct Canvas2D {
     clip: Option<(i32, i32, i32, i32)>,
     font: Option<Font>,
     glyph_cache: HashMap<(char, u16), (fontdue::Metrics, Vec<u8>)>,
-    image_cache: HashMap<String, (Option<SystemTime>, Arc<RgbaImage>)>,
+    image_cache: HashMap<String, CachedImage>,
 }
 
 impl Canvas2D {
@@ -686,12 +688,12 @@ impl Canvas2D {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
-        let mtime = std::fs::metadata(Path::new(path))
-            .and_then(|m| m.modified())
-            .ok();
+        let stamp = std::fs::metadata(Path::new(path))
+            .ok()
+            .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
         let needs_load = match self.image_cache.get(path) {
             None => true,
-            Some((cached_m, _)) => *cached_m != mtime,
+            Some((cached_s, _)) => *cached_s != stamp,
         };
         if needs_load {
             if let Ok(img) = image::open(Path::new(path)) {
@@ -699,7 +701,7 @@ impl Canvas2D {
                     self.image_cache.clear();
                 }
                 self.image_cache
-                    .insert(path.to_string(), (mtime, Arc::new(img.to_rgba8())));
+                    .insert(path.to_string(), (stamp, Arc::new(img.to_rgba8())));
             } else if !self.image_cache.contains_key(path) {
                 return;
             }

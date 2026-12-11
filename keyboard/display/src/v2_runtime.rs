@@ -550,6 +550,12 @@ fn hash_draw_list(cmds: &[keyglass_modules::DrawCommand]) -> u64 {
                 hash_f32(&mut h, *w);
                 hash_f32(&mut h, *ch);
                 path.hash(&mut h);
+                if let Ok(meta) = std::fs::metadata(path) {
+                    meta.len().hash(&mut h);
+                    if let Ok(mtime) = meta.modified() {
+                        mtime.hash(&mut h);
+                    }
+                }
                 hash_color(&mut h, tint);
             }
         }
@@ -1817,5 +1823,37 @@ impl KeyboardV2Display {
             return false;
         }
         self.last_input_mono.elapsed().as_secs() >= self.sleep_timeout_sec
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hash_draw_list;
+    use keyglass_modules::DrawCommand;
+
+    #[test]
+    fn replacing_an_image_on_disk_changes_the_overlay_hash_for_the_same_path() {
+        let dir = std::env::temp_dir().join(format!("kg_img_hash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("live.jpg");
+
+        std::fs::write(&img, b"frame-one").unwrap();
+        let cmds = vec![DrawCommand::Image {
+            x: 10.0,
+            y: 20.0,
+            w: 640.0,
+            h: 480.0,
+            path: img.to_string_lossy().into_owned(),
+            tint: [1.0, 1.0, 1.0, 1.0],
+        }];
+        let h1 = hash_draw_list(&cmds);
+
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::fs::write(&img, b"frame-two-updated").unwrap();
+        let h2 = hash_draw_list(&cmds);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_ne!(h1, h2);
     }
 }
