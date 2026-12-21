@@ -341,10 +341,9 @@ jobs:
           # and bundled FFmpeg with `--identifier dev.keyglass.studio` via sign-macos-bundle.sh
           # before packaging the DMG).
           (
-            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
-            export APPLE_SIGNING_IDENTITY=-
-            cd host/studio
-            npm exec -- tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/tauri.release.json" --bundles app
+            cd host/studio || exit 1
+            env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY=- \
+              npm exec -- tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/tauri.release.json" --bundles app
           )
           bundle=target/universal-apple-darwin/release/bundle
           app="$(find "$bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)"
@@ -364,7 +363,13 @@ jobs:
             security unlock-keychain -p "$kc_pw" "$kc"
             security import "$p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
             security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pw" "$kc"
-            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            kcs=("$kc")
+            while IFS= read -r line; do
+              line="${line//\"/}"
+              line="${line#"${line%%[![:space:]]*}"}"
+              [ -n "$line" ] && kcs+=("$line")
+            done < <(security list-keychains -d user)
+            security list-keychains -d user -s "${kcs[@]}"
             rm -f "$p12"
             host/packaging/scripts/sign-macos-bundle.sh \
               --app "$app" --identity "$APPLE_SIGNING_IDENTITY" --keychain "$kc"
