@@ -418,6 +418,7 @@ fn load_pending_bridge(state: &ApiState) -> Option<crate::bridge_install::Pendin
     serde_json::from_slice(&raw).ok()
 }
 
+#[cfg(target_os = "macos")]
 fn publish_active_app_if_changed(
     state: &ApiState,
     app_id: &str,
