@@ -166,6 +166,52 @@ update.
 `/etc/udev/rules.d/70-keyglass.rules` if you installed it. Your data in
 `~/.local/share/keyglass` is kept.
 
+### NixOS and Nix
+
+The repository is a Nix flake, built from source for x86_64 and aarch64
+Linux. On NixOS, add it to your system flake and enable the module:
+
+```nix
+{
+  inputs.keyglass.url = "github:keyglass-dev/keyglass";
+
+  outputs = { nixpkgs, keyglass, ... }: {
+    nixosConfigurations.<host> = nixpkgs.lib.nixosSystem {
+      modules = [
+        keyglass.nixosModules.default
+        { programs.keyglass.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+The module installs the same things as the `.deb`: Keyglass Studio,
+`keyglassd` and `fluxctl`, the udev rules, and the `keyglassd.service` user
+service, started at login for every user. Set
+`programs.keyglass.service.enable = false` to leave the service out; Studio
+then starts the daemon when it opens.
+
+To try Studio without installing it (the keyboard needs the udev rules, as
+in step 2 of the AppImage section, from `result/lib/udev/rules.d/`):
+
+```sh
+nix run github:keyglass-dev/keyglass
+```
+
+To follow a release rather than `main`, pin the input to its tag, for
+example `github:keyglass-dev/keyglass/v2.0.6`. Releases made before the
+flake was added have no Nix files.
+
+The Nix package does not include the keyboard software for offline
+conversion; the daemon downloads it when you convert a keyboard.
+
+**Updates.** Update the flake input (`nix flake update keyglass`) and
+rebuild. Studio announces new releases but does not install them.
+
+**Uninstalling.** Remove the module (or the package) and rebuild. Your data
+in `~/.local/share/keyglass` is kept.
+
 ## Updates and versions
 
 Studio's **Updates** page (in the sidebar, with a count when something is

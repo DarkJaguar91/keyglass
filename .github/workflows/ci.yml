@@ -205,6 +205,38 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
 
+  # The Nix package (flake.nix, host/packaging/nix). With the CACHIX_CACHE
+  # variable and CACHIX_AUTH_TOKEN secret set, builds on main are pushed to
+  # that binary cache, so Nix users download Keyglass instead of building it.
+  nix:
+    name: Nix (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            os: ubuntu-latest
+          - system: aarch64-linux
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: vars.CACHIX_CACHE != ''
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+      - name: Flake check
+        run: nix flake check --print-build-logs
+      - name: Build
+        run: |
+          nix build --print-build-logs .#keyglass-studio
+          ls -l result/bin result/lib/udev/rules.d result/lib/systemd/user
+          result/bin/keyglass-ffmpeg -hide_banner -encoders | grep -q libx264
+
   macos-helpers:
     runs-on: macos-latest
     steps:
