@@ -371,12 +371,12 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 fn generate_secret() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     let mut hasher = Sha256::new();
-    let mut entropy = [0u8; 32];
     #[cfg(unix)]
     if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let mut entropy = [0u8; 32];
         let _ = f.read_exact(&mut entropy);
+        hasher.update(entropy);
     }
-    hasher.update(entropy);
     hasher.update(std::process::id().to_le_bytes());
     hasher.update(COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes());
     if let Ok(d) = SystemTime::now().duration_since(UNIX_EPOCH) {
