@@ -1456,7 +1456,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "fluxctl"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -2725,7 +2725,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-bridge"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "base64 0.22.1",
  "keyglass-bus",
@@ -2736,7 +2736,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-bus"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-compositor"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -2758,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-display"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -2779,7 +2779,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-modules"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "base64 0.22.1",
  "jiff",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-studio"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "libc",
  "objc2",
@@ -2820,7 +2820,7 @@ dependencies = [
 
 [[package]]
 name = "keyglass-update"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "clap",
  "minisign",
@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "keyglassd"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "axum",
  "base64 0.22.1",

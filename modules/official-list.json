@@ -202,6 +202,41 @@
       "sha256": "b557946213d32724aa5328923dc2b95f9777099d7ee43ca852c6caf268f92446"
     },
     {
+      "id": "game-doom",
+      "name": "DOOM (Real 1993 Engine)",
+      "version": "1.0.0",
+      "description": "The genuine 1993 id Software DOOM C engine (doomgeneric + Freedoom Phase 1 WAD, or drop in your own DOOM1.WAD) running 100% locally on the Flux keyboard — works unplugged on USB power",
+      "author": "Keyglass",
+      "license": "GPL-2.0-only",
+      "category": "companion",
+      "tags": [
+        "game",
+        "doom",
+        "fps",
+        "retro",
+        "offline",
+        "standalone",
+        "native"
+      ],
+      "host_requirement": "none",
+      "runs_host_process": false,
+      "slot_capable": true,
+      "homepage": "https://github.com/keyglass-dev/keyglass-modules/tree/main/game-doom",
+      "repository": "https://github.com/keyglass-dev/keyglass-modules",
+      "support_url": "https://github.com/keyglass-dev/keyglass-modules/issues",
+      "discord_url": null,
+      "changelog": "v1.0.0: Genuine 1993 id Software DOOM engine (doomgeneric ARM64) + Freedoom Phase 1 WAD (all 4 episodes / 36 maps), 100% keyboard-local over KGFB framebuffer protocol, works completely unplugged on USB power.",
+      "changelog_url": null,
+      "maturity": "beta",
+      "deprecated": false,
+      "deprecation_message": null,
+      "moved_to": null,
+      "replaced_by": null,
+      "preview": "preview.png",
+      "source": "github:keyglass-dev/keyglass-modules//game-doom",
+      "sha256": "1f9daf2fb466af3686aa5690f50ae23e49c6f05f7ac9a35a67de343e4db0c27a"
+    },
+    {
       "id": "companion-idle-pet",
       "name": "Idle Pet Companion",
       "version": "2.0.1",
@@ -306,8 +341,8 @@
     {
       "id": "widget-media",
       "name": "Now Playing Widget",
-      "version": "2.0.1",
-      "description": "Displays live host media track, artist, animated equalizer, and playback progress",
+      "version": "2.1.5",
+      "description": "Displays live host media track, artist, and playback progress",
       "author": "Keyglass",
       "license": "MIT OR Apache-2.0",
       "category": "widget",
@@ -324,7 +359,7 @@
       "repository": "https://github.com/keyglass-dev/keyglass-modules",
       "support_url": "https://github.com/keyglass-dev/keyglass-modules/issues",
       "discord_url": null,
-      "changelog": "v2.0.1: Shows the current track right after loading, and stops showing a playing track when the computer disconnects. v2.0.0: Initial standalone Keyglass v2 release.",
+      "changelog": "v2.1.5: Shows album art, scrolls long titles and artists smoothly instead of cutting them off, suggests installing media-control on a Mac without it, and drops the equalizer bars. v2.0.1: Shows the current track right after loading, and stops showing a playing track when the computer disconnects. v2.0.0: Initial standalone Keyglass v2 release.",
       "changelog_url": null,
       "maturity": "stable",
       "deprecated": false,
@@ -333,7 +368,7 @@
       "replaced_by": null,
       "preview": "preview.png",
       "source": "github:keyglass-dev/keyglass-modules//widget-media",
-      "sha256": "81fe16725de426753bff6c925c043935e0e44d5a760dd5a3e40d41d3284c5608"
+      "sha256": "e24d1edd88f2011780791f1101a2a627441cc042cfb0d99f45aaf487e44c2e4b"
     },
     {
       "id": "widget-pomodoro",

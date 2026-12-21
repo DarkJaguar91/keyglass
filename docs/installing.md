@@ -200,7 +200,7 @@ nix run github:keyglass-dev/keyglass
 ```
 
 To follow a release rather than `main`, pin the input to its tag, for
-example `github:keyglass-dev/keyglass/v2.0.6`. Releases made before the
+example `github:keyglass-dev/keyglass/v2.0.7`. Releases made before the
 flake was added have no Nix files.
 
 The Nix package does not include the keyboard software for offline

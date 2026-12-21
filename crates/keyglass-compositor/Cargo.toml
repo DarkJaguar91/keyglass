@@ -1,6 +1,6 @@
 [package]
 name = "keyglass-compositor"
-version = "2.0.6"
+version = "2.0.7"
 publish = false
 edition.workspace = true
 description = "Keyglass v2 unified cross-platform wgpu layered GPU compositor (Metal, Vulkan, DX12, GLES)"

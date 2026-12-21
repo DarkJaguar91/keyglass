@@ -1,6 +1,6 @@
 [package]
 name = "keyglass-display"
-version = "2.0.6"
+version = "2.0.7"
 publish = false
 edition.workspace = true
 description = "Keyglass keyboard display: 1920x1080 Wayland renderer, also used for desktop previews"

@@ -11,7 +11,7 @@ else()
     message(FATAL_ERROR "PICO_SDK_PATH must be set for RP2040 firmware build")
 endif()
 
-set(KEYGLASS_FIRMWARE_VERSION "2.0.6") # x-release-please-version
+set(KEYGLASS_FIRMWARE_VERSION "2.0.7") # x-release-please-version
 string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" _fw_cmake_version "${KEYGLASS_FIRMWARE_VERSION}")
 if("${_fw_cmake_version}" STREQUAL "")
     message(FATAL_ERROR "Invalid KEYGLASS_FIRMWARE_VERSION: ${KEYGLASS_FIRMWARE_VERSION}")
