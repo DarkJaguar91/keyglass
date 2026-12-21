@@ -28,6 +28,10 @@ use std::time::{Duration, Instant, SystemTime};
 const BINDING_CACHE_ORIGIN: &str = "keyboard:binding-cache";
 const HOST_PING_INTERVAL: Duration = Duration::from_secs(2);
 const HOST_LINK_TIMEOUT: Duration = Duration::from_secs(6);
+/// Shortest gap between top-bar widget redraws. 33 ms (about 30 per second) keeps
+/// scrolling text smooth; only widgets that change trigger a redraw, and then only
+/// the top-bar rows are uploaded to the GPU.
+const TILE_REDRAW_MIN_MS: u64 = 33;
 
 struct OverlayRasterReq {
     under_key_draws: Vec<keyglass_modules::DrawCommand>,
@@ -58,6 +62,56 @@ struct OverlayRasterWorker {
     next_seq: u64,
     stop: Arc<AtomicBool>,
     join: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Saves the current track's album art as `<dir>/<id>.jpg`, so modules can draw it with
+/// `ctx:image`, and returns that path. The art arrives inline as base64 JPEG; the file is written
+/// once per image id, and other tracks' files are removed. Returns "" when there is no art or it
+/// can't be saved. A track without art removes the previous track's file.
+fn save_now_playing_art(dir: &Path, art_id: &str, art_base64: &str) -> String {
+    use base64::Engine as _;
+    if art_base64.is_empty() {
+        remove_now_playing_art_except(dir, None);
+        return String::new();
+    }
+    let clean: String = art_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(96)
+        .collect();
+    if clean.is_empty() {
+        return String::new();
+    }
+    let name = format!("{clean}.jpg");
+    let path = dir.join(&name);
+    if !path.is_file() {
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(art_base64.trim()) else {
+            return String::new();
+        };
+        if std::fs::create_dir_all(dir).is_err() {
+            return String::new();
+        }
+        // Write then rename, so a reader never sees half an image.
+        let tmp = dir.join(format!(".{name}.tmp"));
+        if std::fs::write(&tmp, &bytes).is_err() || std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return String::new();
+        }
+        remove_now_playing_art_except(dir, Some(&name));
+    }
+    path.to_string_lossy().into_owned()
+}
+
+/// Removes the saved album art files in `dir`, except the one named `keep`.
+fn remove_now_playing_art_except(dir: &Path, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if keep != Some(e.file_name().to_string_lossy().as_ref()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn draw_cmds_y_bounds(cmds: &[keyglass_modules::DrawCommand]) -> Option<(usize, usize)> {
@@ -131,6 +185,11 @@ impl OverlayRasterWorker {
                 let mut cached_top_hash: u64 = 0;
                 let mut prev_keys_band: (usize, usize) = (TOP_BAR_H, DISPLAY_HEIGHT_PX as usize);
                 let mut first_frame = true;
+                // Whether the last full raster had nothing below the top bar (false until one has).
+                let mut prev_world_empty = false;
+                // Lowest row the last full raster's tiles drew to; a tile that drew lower
+                // needs those rows uploaded again to clear them.
+                let mut prev_tile_bottom = DISPLAY_HEIGHT_PX as usize;
                 loop {
                     let (seq, req) = {
                         let (mtx, cv) = &*req_bg;
@@ -201,7 +260,20 @@ impl OverlayRasterWorker {
                         prev_keys_band = draw_cmds_y_bounds(&req.under_key_draws)
                             .map(|(a, b)| (a.max(TOP_BAR_H), b.max(TOP_BAR_H)))
                             .unwrap_or((TOP_BAR_H, DISPLAY_HEIGHT_PX as usize));
-                        (0, DISPLAY_HEIGHT_PX as i32)
+                        // When only top-bar widgets changed, everything below them is still
+                        // blank, so upload just their rows instead of the whole screen.
+                        let world_empty = req.world_overlay_draws.is_empty();
+                        let tile_bottom = draw_cmds_y_bounds(&req.tile_draws)
+                            .map_or(TOP_BAR_H, |(_, b)| b.max(TOP_BAR_H))
+                            .min(DISPLAY_HEIGHT_PX as usize);
+                        let band = if world_empty && prev_world_empty {
+                            (0, tile_bottom.max(prev_tile_bottom) as i32)
+                        } else {
+                            (0, DISPLAY_HEIGHT_PX as i32)
+                        };
+                        prev_world_empty = world_empty;
+                        prev_tile_bottom = tile_bottom;
+                        band
                     };
                     let mut out_buf = spare_bg
                         .lock()
@@ -211,7 +283,17 @@ impl OverlayRasterWorker {
                         .unwrap_or_else(|| vec![0u8; canvas.rgba.len()]);
                     std::mem::swap(&mut canvas.rgba, &mut out_buf);
                     let (rmtx, rcv) = &*ready_bg;
-                    let prev_ready = rmtx.lock().unwrap().replace((
+                    let mut ready = rmtx.lock().unwrap();
+                    // A result nobody has taken yet is replaced; keep its rows in the upload.
+                    let (dirty_y, dirty_h) = match ready.as_ref() {
+                        Some((_, old)) => {
+                            let y0 = dirty_y.min(old.dirty_y);
+                            let y1 = (dirty_y + dirty_h).max(old.dirty_y + old.dirty_h);
+                            (y0, y1 - y0)
+                        }
+                        None => (dirty_y, dirty_h),
+                    };
+                    let prev_ready = ready.replace((
                         seq,
                         OverlayRasterResult {
                             rgba: out_buf,
@@ -219,6 +301,7 @@ impl OverlayRasterWorker {
                             dirty_h,
                         },
                     ));
+                    drop(ready);
                     rcv.notify_all();
                     if let Some((_, recycled)) = prev_ready {
                         *spare_bg.lock().unwrap() = Some(recycled.rgba);
@@ -910,6 +993,30 @@ impl KeyboardV2Display {
                 topic,
                 payload,
                 ..
+            } if source_node == self.mirror.remote_node()
+                && topic == topics::HOST_MEDIA_NOW_PLAYING =>
+            {
+                // Save the art as a file modules can draw, and keep the base64 out of Lua.
+                let mut local = payload.clone();
+                if let Some(obj) = local.as_object_mut() {
+                    let art_path = save_now_playing_art(
+                        Path::new(crate::device_paths::NOW_PLAYING_ART_DIR_DEFAULT),
+                        obj.get("track_id").and_then(Value::as_str).unwrap_or(""),
+                        obj.get("art_base64").and_then(Value::as_str).unwrap_or(""),
+                    );
+                    obj.insert("art_path".into(), Value::String(art_path));
+                    obj.insert("art_base64".into(), Value::String(String::new()));
+                }
+                let _ = self
+                    .broker
+                    .publish(topic, local, PublishOptions::retained());
+                return Vec::new();
+            }
+            PeerBusFrame::Publish {
+                source_node,
+                topic,
+                payload,
+                ..
             } if source_node == self.mirror.remote_node() && topic == topics::HOST_CONNECTION => {
                 if payload.get("connected").and_then(Value::as_bool) == Some(true) {
                     self.last_host_seen = Some(Instant::now());
@@ -1485,11 +1592,13 @@ impl KeyboardV2Display {
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_string(),
-                    art_base64: m
-                        .get("base64Image")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string(),
+                    art_path: save_now_playing_art(
+                        Path::new(crate::device_paths::NOW_PLAYING_ART_DIR_DEFAULT),
+                        m.get("trackId").and_then(|v| v.as_str()).unwrap_or(""),
+                        m.get("base64Image").and_then(|v| v.as_str()).unwrap_or(""),
+                    ),
+                    // Saved as `art_path` above; keep the large base64 out of Lua.
+                    art_base64: String::new(),
                 },
                 PublishOptions::retained().with_ttl_ms(15_000),
             );
@@ -1762,7 +1871,7 @@ impl KeyboardV2Display {
 
         let due_for_overlay = self.last_tiles_hash == 0
             || world_changed
-            || (tiles_changed && now_ms.saturating_sub(self.last_tiles_ms) >= 140);
+            || (tiles_changed && now_ms.saturating_sub(self.last_tiles_ms) >= TILE_REDRAW_MIN_MS);
 
         if due_for_overlay {
             self.last_world_hash = world_hash;
@@ -1855,5 +1964,40 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(h1, h2);
+    }
+}
+
+#[cfg(test)]
+mod now_playing_art_tests {
+    use super::save_now_playing_art;
+
+    #[test]
+    fn saves_art_once_per_track_and_drops_old_tracks() {
+        let dir = std::env::temp_dir().join(format!("kg-np-art-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // base64 of the bytes 1, 2, 3
+        let a = save_now_playing_art(&dir, "abc-123", "AQID");
+        assert!(a.ends_with("abc-123.jpg"));
+        assert_eq!(std::fs::read(&a).unwrap(), vec![1, 2, 3]);
+
+        // Same id again: the file is kept as it is.
+        assert_eq!(save_now_playing_art(&dir, "abc-123", "BAUG"), a);
+        assert_eq!(std::fs::read(&a).unwrap(), vec![1, 2, 3]);
+
+        // A new track replaces the old file.
+        let b = save_now_playing_art(&dir, "def", "BAUG");
+        assert_eq!(std::fs::read(&b).unwrap(), vec![4, 5, 6]);
+        assert!(!std::path::Path::new(&a).exists());
+
+        // No art, a bad id or bad data: nothing to draw.
+        assert_eq!(save_now_playing_art(&dir, "", "AQID"), "");
+        assert_eq!(save_now_playing_art(&dir, "../..", "AQID"), "");
+        assert_eq!(save_now_playing_art(&dir, "bad", "%%%"), "");
+        assert!(std::path::Path::new(&b).exists());
+
+        // A track without art removes the previous track's file.
+        assert_eq!(save_now_playing_art(&dir, "x", ""), "");
+        assert!(!std::path::Path::new(&b).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

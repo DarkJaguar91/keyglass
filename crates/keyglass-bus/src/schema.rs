@@ -194,6 +194,10 @@ pub struct MediaNowPlaying {
     pub track_id: String,
     #[serde(default)]
     pub art_base64: String,
+    /// The album art saved as a JPEG file on the keyboard, for `ctx:image`; empty when there is
+    /// none. Filled in by the keyboard's display, which receives the art as `art_base64`.
+    #[serde(default)]
+    pub art_path: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

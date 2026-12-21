@@ -215,6 +215,7 @@ fn seed_canonical_fixtures(broker: &Broker, geometry: &KeyboardGeometry) {
             length_sec: 180.0,
             track_id: String::new(),
             art_base64: String::new(),
+            art_path: String::new(),
         },
         PublishOptions::retained(),
     );
