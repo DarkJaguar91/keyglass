@@ -1,6 +1,6 @@
 # OSD Toast & Volume HUD
 
-`v2.0.1` · **Core Built-In** · Sandboxed Lua (runs on keyboard)
+`v2.1.0` · **Core Built-In** · Sandboxed Lua (runs on keyboard)
 
 ![OSD Toast & Volume HUD preview](preview.png)
 
@@ -8,7 +8,7 @@ macOS-style frosted glass HUD pill for volume, brightness, alerts, and notificat
 
 ## Settings
 
-- **HUD Position** (`position`, select)
+- **HUD Position** (`position`, select): `top_bar` (default, moves aside for attachments), `top_bar_force`, `top_center`, `bottom_center`, or `space_bar` (centered on the space bar, which is left of the display center)
 - **Default Accent Color** (`default_accent`, color)
 
 ## Bindable Key Actions

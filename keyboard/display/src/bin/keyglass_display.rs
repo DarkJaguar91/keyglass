@@ -408,11 +408,15 @@ fn main() {
                             }
                         }
                     }
-                } else {
+                } else if desired_bg.is_empty() {
                     v2_img_loaded = false;
+                    v2_img_path.clear();
                 }
+                // While asleep the uploaded image stays loaded, so it's still there on wake.
             } else {
+                // Video frames replace the image's texture, so it has to load again afterwards.
                 v2_img_loaded = false;
+                v2_img_path.clear();
                 if desired_bg != rkmpp_path && desired_bg != rkmpp_failed_path {
                     rkmpp_stream = None;
                     rkmpp_path.clear();
