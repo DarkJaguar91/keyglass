@@ -6,6 +6,38 @@
 
 local toasts = {} -- ordered list of active toasts (id -> replaced in place)
 local attachments = nil
+local space_rect = nil -- apparent space bar rect for the `space_bar` position
+
+-- The space bar is the widest key on the bottom row. It sits left of the display's center on
+-- both ANSI and ISO frames, so `bottom_center` looks off against it. Prefers the
+-- parallax-shifted `visual_rect` so the pill lines up with the keycap as the user sees it.
+local function find_space_rect()
+  if type(keyboard) ~= "table" or type(keyboard.layout) ~= "function" then return nil end
+  local ok, geom = pcall(keyboard.layout)
+  if not ok or type(geom) ~= "table" or type(geom.keys) ~= "table" then return nil end
+  local bottom_row = -1
+  for _, k in ipairs(geom.keys) do
+    local r = tonumber(k.row) or -1
+    if r > bottom_row then bottom_row = r end
+  end
+  local best, best_w = nil, 0
+  for _, k in ipairs(geom.keys) do
+    if tonumber(k.row) == bottom_row then
+      local rect = type(k.visual_rect) == "table" and k.visual_rect or k.rect
+      local w = type(rect) == "table" and tonumber(rect.w) or 0
+      if w > best_w then
+        best, best_w = rect, w
+      end
+    end
+  end
+  if not best then return nil end
+  return {
+    x = tonumber(best.x) or 0,
+    y = tonumber(best.y) or 0,
+    w = best_w,
+    h = tonumber(best.h) or 0,
+  }
+end
 
 function on_init()
   local att = bus.get("keyboard/attachments")
@@ -77,6 +109,10 @@ function on_event(topic, payload)
     return
   end
   if topic ~= "ui/toast" or type(payload) ~= "table" then return end
+  -- Re-read on every toast so live parallax changes are picked up without per-frame cost.
+  if tostring(module.config().position or "") == "space_bar" then
+    space_rect = find_space_rect()
+  end
   -- Anonymous requests are distinct pills, not a shared ID when the queue is full.
   local id = payload.id ~= nil and tostring(payload.id) or nil
   local dur = math.max(0.4, math.min(12.0, (tonumber(payload.duration_ms) or 1800) / 1000.0))
@@ -152,9 +188,18 @@ function on_render(ctx, stage)
   local step_y = 88
   local center_x = 960
   local max_pw = 560
-  if pos == "top_center" then
+  local center_y = nil -- when set, each pill is centered vertically on it instead of topped at base_y
+  if pos == "space_bar" and not space_rect then
+    space_rect = find_space_rect()
+  end
+  if pos == "space_bar" and space_rect then
+    center_x = space_rect.x + space_rect.w * 0.5
+    center_y = space_rect.y + space_rect.h * 0.5
+    max_pw = math.min(560, math.floor(space_rect.w - 24))
+    step_y = -92
+  elseif pos == "top_center" then
     base_y = 266
-  elseif pos == "bottom_center" then
+  elseif pos == "bottom_center" or pos == "space_bar" then
     base_y = 964
     step_y = -92
   elseif pos == "top_bar" and type(attachments) == "table" then
@@ -203,11 +248,15 @@ function on_render(ctx, stage)
       local white = { 0.96, 0.98, 1.0, alpha * 0.98 }
       local sub_col = { 0.76, 0.84, 0.94, alpha * 0.86 }
       local cy_slide = (1.0 - fade_in) * 8.0
-      local py = base_y + (idx - 1) * step_y - cy_slide
+      local function pill_y(ph)
+        local top = center_y and (center_y - ph * 0.5) or base_y
+        return top + (idx - 1) * step_y - cy_slide
+      end
 
       if t.has_level then
         -- macOS-grade Meter Pill (Volume, Brightness, Mic Gain)
         local pw, ph = math.min(520, max_pw), 76
+        local py = pill_y(ph)
         local px = center_x - pw * 0.5
         ctx:round_rect(px, py, pw, ph, 22, { 0.04, 0.06, 0.10, alpha * 0.90 }, 1.6, { c[1], c[2], c[3], alpha * 0.55 })
         draw_osd_icon(ctx, t.icon, px + 38, py + ph * 0.5, ac)
@@ -231,6 +280,7 @@ function on_render(ctx, stage)
         local has_msg = (#t.message > 0)
         local pw = math.min(has_msg and 560 or 380, max_pw)
         local ph = has_msg and 78 or 64
+        local py = pill_y(ph)
         local px = center_x - pw * 0.5
         ctx:round_rect(px, py, pw, ph, 20, { 0.04, 0.06, 0.10, alpha * 0.90 }, 1.6, { c[1], c[2], c[3], alpha * 0.62 })
         draw_osd_icon(ctx, t.icon, px + 36, py + ph * 0.5, ac)

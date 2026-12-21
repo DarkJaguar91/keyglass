@@ -1,6 +1,6 @@
 id = "ui-osd-toast"
 name = "OSD Toast & Volume HUD"
-version = "2.0.1"
+version = "2.1.0"
 description = "macOS-style frosted glass HUD pill for volume, brightness, alerts, and notifications published to `ui/toast` (fork or replace via role `osd_toast`!)"
 author = "Keyglass"
 category = "companion"
@@ -15,7 +15,7 @@ license = "MIT OR Apache-2.0"
 homepage = "https://github.com/keyglass-dev/keyglass/tree/main/modules/ui-osd-toast"
 repository = "https://github.com/keyglass-dev/keyglass"
 support_url = "https://github.com/keyglass-dev/keyglass/issues"
-changelog = "v2.0.1: Keep anonymous notifications distinct, declare the preview action output and use a generic example alert."
+changelog = "v2.1.0: New `space_bar` HUD position centers the pill on the space bar, which sits left of the display center. v2.0.1: Keep anonymous notifications distinct, declare the preview action output and use a generic example alert."
 
 maturity = "stable"
 
@@ -31,7 +31,7 @@ key = "position"
 label = "HUD Position"
 kind = "select"
 default = "top_bar"
-options = ["top_bar", "top_bar_force", "top_center", "bottom_center"]
+options = ["top_bar", "top_bar_force", "top_center", "bottom_center", "space_bar"]
 
 [[settings]]
 key = "default_accent"
