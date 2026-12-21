@@ -67,15 +67,19 @@ struct OverlayRasterWorker {
 /// Saves the current track's album art as `<dir>/<id>.jpg`, so modules can draw it with
 /// `ctx:image`, and returns that path. The art arrives inline as base64 JPEG; the file is written
 /// once per image id, and other tracks' files are removed. Returns "" when there is no art or it
-/// can't be saved.
+/// can't be saved. A track without art removes the previous track's file.
 fn save_now_playing_art(dir: &Path, art_id: &str, art_base64: &str) -> String {
     use base64::Engine as _;
+    if art_base64.is_empty() {
+        remove_now_playing_art_except(dir, None);
+        return String::new();
+    }
     let clean: String = art_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(96)
         .collect();
-    if clean.is_empty() || art_base64.is_empty() {
+    if clean.is_empty() {
         return String::new();
     }
     let name = format!("{clean}.jpg");
@@ -93,15 +97,21 @@ fn save_now_playing_art(dir: &Path, art_id: &str, art_base64: &str) -> String {
             let _ = std::fs::remove_file(&tmp);
             return String::new();
         }
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for e in entries.flatten() {
-                if e.file_name().to_string_lossy() != name.as_str() {
-                    let _ = std::fs::remove_file(e.path());
-                }
-            }
-        }
+        remove_now_playing_art_except(dir, Some(&name));
     }
     path.to_string_lossy().into_owned()
+}
+
+/// Removes the saved album art files in `dir`, except the one named `keep`.
+fn remove_now_playing_art_except(dir: &Path, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if keep != Some(e.file_name().to_string_lossy().as_ref()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn draw_cmds_y_bounds(cmds: &[keyglass_modules::DrawCommand]) -> Option<(usize, usize)> {
@@ -177,6 +187,9 @@ impl OverlayRasterWorker {
                 let mut first_frame = true;
                 // Whether the last full raster had nothing below the top bar (false until one has).
                 let mut prev_world_empty = false;
+                // Lowest row the last full raster's tiles drew to; a tile that drew lower
+                // needs those rows uploaded again to clear them.
+                let mut prev_tile_bottom = DISPLAY_HEIGHT_PX as usize;
                 loop {
                     let (seq, req) = {
                         let (mtx, cv) = &*req_bg;
@@ -250,15 +263,16 @@ impl OverlayRasterWorker {
                         // When only top-bar widgets changed, everything below them is still
                         // blank, so upload just their rows instead of the whole screen.
                         let world_empty = req.world_overlay_draws.is_empty();
+                        let tile_bottom = draw_cmds_y_bounds(&req.tile_draws)
+                            .map_or(TOP_BAR_H, |(_, b)| b.max(TOP_BAR_H))
+                            .min(DISPLAY_HEIGHT_PX as usize);
                         let band = if world_empty && prev_world_empty {
-                            let bottom = draw_cmds_y_bounds(&req.tile_draws)
-                                .map_or(TOP_BAR_H, |(_, b)| b.max(TOP_BAR_H))
-                                .min(DISPLAY_HEIGHT_PX as usize);
-                            (0, bottom as i32)
+                            (0, tile_bottom.max(prev_tile_bottom) as i32)
                         } else {
                             (0, DISPLAY_HEIGHT_PX as i32)
                         };
                         prev_world_empty = world_empty;
+                        prev_tile_bottom = tile_bottom;
                         band
                     };
                     let mut out_buf = spare_bg
@@ -1939,9 +1953,13 @@ mod now_playing_art_tests {
 
         // No art, a bad id or bad data: nothing to draw.
         assert_eq!(save_now_playing_art(&dir, "", "AQID"), "");
-        assert_eq!(save_now_playing_art(&dir, "x", ""), "");
         assert_eq!(save_now_playing_art(&dir, "../..", "AQID"), "");
         assert_eq!(save_now_playing_art(&dir, "bad", "%%%"), "");
+        assert!(std::path::Path::new(&b).exists());
+
+        // A track without art removes the previous track's file.
+        assert_eq!(save_now_playing_art(&dir, "x", ""), "");
+        assert!(!std::path::Path::new(&b).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
