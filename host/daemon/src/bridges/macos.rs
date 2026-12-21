@@ -216,6 +216,25 @@ impl MacOsBridge {
         (win, lang, media, hw)
     }
 
+    /// Whether a `keyglass-sensors` helper executable is configured or next to the daemon.
+    pub fn has_sensors_helper() -> bool {
+        if let Ok(env_p) = std::env::var("KEYGLASS_MACOS_SENSORS_BIN") {
+            if !env_p.is_empty() && std::path::Path::new(&env_p).is_file() {
+                return true;
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                for name in ["keyglass-sensors", "macos_sensors"] {
+                    if dir.join(name).is_file() {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn resolve_helper_path() -> String {
         if let Ok(env_p) = std::env::var("KEYGLASS_MACOS_SENSORS_BIN") {
             if !env_p.is_empty() {
@@ -697,5 +716,17 @@ Pages occupied by compressor:            131072.";
         assert!((apply_tick(&mut br, make_tick(10, 50, 1000, 0)) - 25.0).abs() < 0.1);
         // From the new baseline only idle ticks advance: 0 %.
         assert_eq!(apply_tick(&mut br, make_tick(10, 50, 1100, 0)), 0.0);
+
+        // Display sleep follows the fresh sensor snapshot rather than a stale daemon connection.
+        br.cached_tick = CachedSensorTick {
+            at: Some(Instant::now()),
+            raw: Some(r#"{"displayAsleep":true}"#.to_string()),
+        };
+        assert!(br.display_asleep());
+        br.cached_tick = CachedSensorTick {
+            at: Some(Instant::now()),
+            raw: Some(r#"{"displayAsleep":false}"#.to_string()),
+        };
+        assert!(!br.display_asleep());
     }
 }

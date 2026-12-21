@@ -418,6 +418,63 @@ fn load_pending_bridge(state: &ApiState) -> Option<crate::bridge_install::Pendin
     serde_json::from_slice(&raw).ok()
 }
 
+fn publish_active_app_if_changed(
+    state: &ApiState,
+    app_id: &str,
+    process_name: &str,
+    window_title: &str,
+) {
+    if app_id.is_empty() && process_name.is_empty() {
+        return;
+    }
+    let low = format!("{app_id} {process_name}").to_ascii_lowercase();
+    if low.contains("com.apple.dock")
+        || low.contains("windowserver")
+        || low.contains("spotlight")
+        || low.contains("notificationcenter")
+        || low.contains("controlcenter")
+    {
+        return;
+    }
+    let (profile_index, profile_id, profile_name) = {
+        let g = state.inner.lock().unwrap();
+        let idx = g.desired_profile_index;
+        let pid = g
+            .profiles
+            .get(idx)
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| "default".into());
+        let pname = g
+            .profiles
+            .get(idx)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Default".into());
+        (idx, pid, pname)
+    };
+    let payload = serde_json::json!({
+        "app_id": app_id,
+        "process_name": process_name,
+        "window_title": window_title,
+        "profile_index": profile_index,
+        "profile_id": profile_id,
+        "profile_name": profile_name,
+    });
+    let changed = state
+        .v2
+        .broker
+        .get_retained(keyglass_bus::topics::HOST_APP_ACTIVE)
+        .map(|m| m.payload != payload)
+        .unwrap_or(true);
+    if changed {
+        let _ = state.v2.broker.publish(
+            keyglass_bus::topics::HOST_APP_ACTIVE,
+            payload,
+            keyglass_bus::PublishOptions::retained().with_origin("focus-watch"),
+        );
+        state.v2.evaluate_profiles();
+    }
+}
+
 /// Spawns the event-driven macOS focus watcher (`keyglass-sensors --watch-focus`), which listens
 /// natively to `NSWorkspace.didActivateApplicationNotification` (<1ms latency, 0% CPU idle) and
 /// pushes `host/app/active` straight onto the unified v2 bus with zero polling delay!
@@ -461,60 +518,8 @@ fn spawn_macos_focus_watcher(state: Arc<ApiState>, running: Arc<AtomicBool>) {
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        let process_name = val
-                            .get("name")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        if app_id.is_empty() && process_name.is_empty() {
-                            continue;
-                        }
-                        let low = format!("{app_id} {process_name}").to_ascii_lowercase();
-                        if low.contains("com.apple.dock")
-                            || low.contains("windowserver")
-                            || low.contains("spotlight")
-                            || low.contains("notificationcenter")
-                            || low.contains("controlcenter")
-                        {
-                            continue;
-                        }
-                        let (profile_index, profile_id, profile_name) = {
-                            let g = state.inner.lock().unwrap();
-                            let idx = g.desired_profile_index;
-                            let pid = g
-                                .profiles
-                                .get(idx)
-                                .map(|p| p.id.clone())
-                                .unwrap_or_else(|| "default".into());
-                            let pname = g
-                                .profiles
-                                .get(idx)
-                                .map(|p| p.name.clone())
-                                .unwrap_or_else(|| "Default".into());
-                            (idx, pid, pname)
-                        };
-                        let payload = serde_json::json!({
-                            "app_id": app_id,
-                            "process_name": process_name,
-                            "window_title": "",
-                            "profile_index": profile_index,
-                            "profile_id": profile_id,
-                            "profile_name": profile_name,
-                        });
-                        let changed = state
-                            .v2
-                            .broker
-                            .get_retained(keyglass_bus::topics::HOST_APP_ACTIVE)
-                            .map(|m| m.payload != payload)
-                            .unwrap_or(true);
-                        if changed {
-                            let _ = state.v2.broker.publish(
-                                keyglass_bus::topics::HOST_APP_ACTIVE,
-                                payload,
-                                keyglass_bus::PublishOptions::retained().with_origin("focus-watch"),
-                            );
-                            state.v2.evaluate_profiles();
-                        }
+                        let process_name = val.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        publish_active_app_if_changed(&state, &app_id, process_name, "");
                     }
                 }
                 let _ = child.kill();
@@ -578,18 +583,9 @@ fn spawn_platform_focus_watcher(state: Arc<ApiState>, running: Arc<AtomicBool>) 
         });
 }
 
-#[cfg(target_os = "macos")]
-fn is_host_display_asleep(_bridge: &mut dyn crate::bridges::OsSensorBridge) -> bool {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        fn CGMainDisplayID() -> u32;
-        fn CGDisplayIsAsleep(display: u32) -> u32;
-    }
-    unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
-}
-
-#[cfg(not(target_os = "macos"))]
 fn is_host_display_asleep(bridge: &mut dyn crate::bridges::OsSensorBridge) -> bool {
+    // Query through the platform bridge (on macOS, `keyglass-sensors --once`) rather than caching
+    // an in-process WindowServer/CoreGraphics connection inside the long-lived daemon.
     bridge.display_asleep()
 }
 
@@ -841,6 +837,17 @@ fn spawn_host_telemetry_publisher(state: Arc<ApiState>, running: Arc<AtomicBool>
                     );
                 }
                 let hw = bridge.sample_hardware();
+                #[cfg(target_os = "macos")]
+                if crate::bridges::macos::MacOsBridge::has_sensors_helper() {
+                    if let Some(win) = bridge.active_window() {
+                        publish_active_app_if_changed(
+                            &state,
+                            &win.app_id,
+                            &win.process_name,
+                            &win.window_title,
+                        );
+                    }
+                }
                 let media = bridge.media_snapshot();
                 {
                     let mut g = state.inner.lock().unwrap();
