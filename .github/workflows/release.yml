@@ -342,7 +342,10 @@ jobs:
           # before packaging the DMG).
           (
             cd host/studio || exit 1
-            env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY=- \
+            env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD \
+              -u APPLE_API_KEY -u APPLE_API_KEY_ID -u APPLE_API_ISSUER \
+              -u APPLE_API_KEY_PATH -u APPLE_API_PRIVATE_KEY \
+              APPLE_SIGNING_IDENTITY=- \
               npm exec -- tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/tauri.release.json" --bundles app
           )
           bundle=target/universal-apple-darwin/release/bundle
