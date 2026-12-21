@@ -16,6 +16,8 @@ installers are built only there.
 | `linux/70-keyglass.rules` | udev rules giving the logged-in user access to the keyboard |
 | `linux/deb/` | Maintainer scripts for the `.deb` |
 | `windows/installer-hooks.nsh` | NSIS hooks: Run-key autostart, daemon stop before files change |
+| `nix/package.nix` | Nix package of Studio, `keyglassd` and `fluxctl` with the udev rules and systemd user unit, exported by `flake.nix` at the repository root |
+| `nix/module.nix` | NixOS module (`programs.keyglass`): installs the package, its udev rules and the `keyglassd` user service |
 | `keys/tauri-updater.pub` | Public key of the Studio update feed, built into Studio |
 | `keys/active-release.pub` | Public half of the active release key, which signs the update index and artifacts (see [releasing.md](../../docs/releasing.md#keys-and-rotation)) |
 | `keys/statements/` | Root-signed key statements carried in every index; present once a release key has been rotated |
