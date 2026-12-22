@@ -9,11 +9,22 @@
 # For other installs, copy it to /etc/udev/rules.d/ and run:
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 
-# Every Keyglass keyboard interface (USB VID 0x3761, all products):
-# the libusb device node and the HID nodes. keyglassd reads the firmware's
-# function-key HID interface (the Auto-Profile Lock key) through hidraw.
+# The libusb device node of every Keyglass keyboard (USB VID 0x3761, all
+# products), for keyglassd's connection to the keyboard computer.
 SUBSYSTEM=="usb", ATTRS{idVendor}=="3761", TAG+="uaccess"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3761", TAG+="uaccess"
+
+# The HID nodes of the keyboard's vendor-defined interfaces only (interface
+# protocol 00): the function-key interface (usage page 0xFF00, the Auto-Profile
+# Lock key and Flux actions), Vial Raw HID (0xFF60) and the gamepad. The boot
+# keyboard interface (protocol 01) stays root-only, so a user process can't read
+# keystrokes from its hidraw node. Typing is unaffected: the desktop reads the
+# keyboard through /dev/input, not hidraw.
+#
+# idVendor is an attribute of the USB device and bInterfaceProtocol of the USB
+# interface, and udev matches all parent keys of one rule against the same
+# device, so the vendor match is carried to the second rule in KEYGLASS_HIDRAW.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3761", ENV{KEYGLASS_HIDRAW}="1"
+SUBSYSTEM=="hidraw", ENV{KEYGLASS_HIDRAW}=="1", ATTRS{bInterfaceProtocol}=="00", TAG+="uaccess"
 
 # RP2040 USB boot ROM (2e8a:0003), used to read and flash the key scanner
 # firmware. This ID is shared by every RP2040 board in BOOTSEL mode.
