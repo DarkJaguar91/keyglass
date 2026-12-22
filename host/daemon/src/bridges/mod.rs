@@ -1,5 +1,7 @@
 pub mod artwork;
 pub mod linux;
+#[cfg(unix)]
+pub mod linux_focus;
 pub mod linux_gpu;
 pub mod macos;
 pub mod mpris;

@@ -154,6 +154,12 @@ impl OsSensorBridge for LinuxBridge {
     }
 
     fn active_window(&mut self) -> Option<ActiveWindowInfo> {
+        // A compositor that reports focus over IPC knows every window; xdotool sees only X11 and
+        // XWayland windows, so it's asked only when no compositor answers.
+        #[cfg(unix)]
+        if let Some(focused) = crate::bridges::linux_focus::FocusTracker::global().current() {
+            return focused;
+        }
         let out = output_with_timeout(
             Command::new("xdotool").args(["getactivewindow", "getwindowname"]),
             PROBE_TIMEOUT,
