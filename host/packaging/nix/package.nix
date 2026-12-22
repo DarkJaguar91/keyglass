@@ -34,6 +34,14 @@
   systemdLibs,
   webkitgtk_4_1,
   ffmpeg-headless,
+  makeWrapper,
+  xdotool,
+  xkb-switch,
+  zenity,
+  curl,
+  git,
+  gnutar,
+  unzip,
 }:
 
 let
@@ -73,6 +81,7 @@ rustPlatform.buildRustPackage {
     nodejs
     pkg-config
     wrapGAppsHook3
+    makeWrapper
     copyDesktopItems
     imagemagick
   ];
@@ -150,11 +159,31 @@ rustPlatform.buildRustPackage {
     })
   ];
 
-  # Only Studio needs the GTK environment; the daemon and fluxctl stay plain
-  # executables.
+  # Only Studio needs the GTK environment; fluxctl stays a plain executable.
+  #
+  # The daemon runs desktop tools by name: xdotool (the active window, for
+  # automatic profiles), xkb-switch (the keyboard layout) and zenity (the tray
+  # icon). They go first in its PATH. The tools it installs modules with go
+  # last, so the user's own versions win.
   dontWrapGApps = true;
   postFixup = ''
     wrapGApp $out/bin/keyglass-studio
+    wrapProgram $out/bin/keyglassd \
+      --prefix PATH : ${
+        lib.makeBinPath [
+          xdotool
+          xkb-switch
+          zenity
+        ]
+      } \
+      --suffix PATH : ${
+        lib.makeBinPath [
+          curl
+          git
+          gnutar
+          unzip
+        ]
+      }
   '';
 
   meta = {
